@@ -20,7 +20,7 @@ enum {
     ID_F_NAME, ID_F_CAT, ID_F_ING, ID_F_COOK, ID_F_KCAL,
     ID_FADD, ID_FEDIT, ID_FDEL,
     ID_HLIST, ID_H_DATE, ID_H_RATING, ID_HEDIT, ID_HDEL,
-    ID_EXBTN, ID_EXLIST
+    ID_EXBTN, ID_EXLIST, ID_CATSEL, ID_INGSEL, ID_COOKSEL
 };
 
 typedef struct {
@@ -43,6 +43,7 @@ static HWND hList, hRating, hDate, hOut, hResLabel;
 static HWND hFName, hFCat, hFIng, hFCook, hFKcal;
 static HWND hHist, hHTitle, hHDate, hHRating;
 static HWND hExcl;
+static HWND hCatSel, hIngSel, hCookSel;
 static int g_sort_col = -1;
 static int g_sort_asc = 1;
 
@@ -110,6 +111,50 @@ static int confirm(const char *msg, const wchar_t *title) {
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
     free(w);
     return r == IDYES;
+}
+
+/* ---------- category / main ingredient / cooking drop-down boxes ---------- */
+
+/* Returns 1 and fills out if a specific value is selected, 0 for "전체". */
+static int combo_value(HWND h, char *out, int cap) {
+    int i = (int)SendMessageW(h, CB_GETCURSEL, 0, 0);
+    if (i == CB_ERR || i == 0) return 0;
+    wchar_t w[64];
+    if (SendMessageW(h, CB_GETLBTEXT, i, (LPARAM)w) == CB_ERR) return 0;
+    return WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL) != 0;
+}
+
+/* Rebuilds one drop-down from the current food list and keeps the selection
+   if that value still exists. */
+static void fill_filter_combo(HWND h, int kind) {
+    char cur[MAX_ATTR];
+    int had = combo_value(h, cur, sizeof cur);
+
+    SendMessageW(h, CB_RESETCONTENT, 0, 0);
+    SendMessageW(h, CB_ADDSTRING, 0, (LPARAM)L"전체");
+    int sel = 0;
+
+    if (g_nf > 0) {
+        char (*vals)[MAX_ATTR] = malloc((size_t)g_nf * MAX_ATTR);
+        if (vals) {
+            int n = distinct_values(g_foods, g_nf, kind, vals, g_nf);
+            for (int i = 0; i < n; i++) {
+                wchar_t *w = to_wide(vals[i]);
+                if (!w) continue;
+                SendMessageW(h, CB_ADDSTRING, 0, (LPARAM)w);
+                free(w);
+                if (had && strcmp(vals[i], cur) == 0) sel = i + 1;
+            }
+            free(vals);
+        }
+    }
+    SendMessageW(h, CB_SETCURSEL, sel, 0);
+}
+
+static void refresh_filters(void) {
+    fill_filter_combo(hCatSel, EX_CATEGORY);
+    fill_filter_combo(hIngSel, EX_INGREDIENT);
+    fill_filter_combo(hCookSel, EX_COOKING);
 }
 
 /* ---------- generic list view helpers ---------- */
@@ -445,6 +490,7 @@ static void on_food_add(void) {
     g_foods[g_nf++] = f;
 
     refresh_list(g_nf - 1);
+    refresh_filters();
     char msg[256];
     if (save_foods(FOODS_PATH, g_foods, g_nf) == 0)
         snprintf(msg, sizeof msg, "추가했습니다: %s (총 %d개)", f.name, g_nf);
@@ -471,6 +517,7 @@ static void on_food_edit(void) {
     int renamed = (strcmp(old, f.name) != 0);
     g_foods[sel] = f;
     refresh_list(sel);
+    refresh_filters();
 
     /* keep the meal history in sync with the new name */
     int moved = 0;
@@ -530,6 +577,7 @@ static void on_food_del(void) {
     }
 
     refresh_list(-1);
+    refresh_filters();
     clear_fields();
     char msg[320];
     if (save_foods(FOODS_PATH, g_foods, g_nf) == 0) {
@@ -575,14 +623,37 @@ static void on_add(void) {
 }
 
 static void on_rec(void) {
+    char wcat[MAX_ATTR], wing[MAX_ATTR], wcook[MAX_ATTR];
+    const char *want_cat = combo_value(hCatSel, wcat, sizeof wcat) ? wcat : NULL;
+    const char *want_ing = combo_value(hIngSel, wing, sizeof wing) ? wing : NULL;
+    const char *want_cook = combo_value(hCookSel, wcook, sizeof wcook) ? wcook : NULL;
+
+    int matching = 0;
+    for (int i = 0; i < g_nf; i++)
+        if (is_wanted(&g_foods[i], want_cat, want_ing, want_cook)) matching++;
+    if (matching == 0) {
+        say("선택한 분류, 주재료, 조리법을 모두 가진 음식이 없습니다.\r\n다른 조건을 골라 보세요.");
+        return;
+    }
+
     Score top[3];
-    int k = recommend_filtered(g_foods, g_nf, g_meals, g_nm, g_ex, g_nex, top, 3);
+    int k = recommend_filtered(g_foods, g_nf, g_meals, g_nm, g_ex, g_nex,
+                               want_cat, want_ing, want_cook, top, 3);
     if (k < 0) { say("추천 계산에 실패했습니다."); return; }
-    if (k == 0) { say("추천할 음식이 없습니다.\r\n기피 설정을 확인하세요."); return; }
+    if (k == 0) {
+        say("조건에 맞는 음식이 모두 기피 설정으로 제외되었습니다.\r\n기피 설정을 확인하세요.");
+        return;
+    }
 
     int excluded = count_excluded_foods();
     char buf[2048];
     int pos = snprintf(buf, sizeof buf, "기록 %d건 기준 오늘의 추천\r\n", g_nm);
+    if (want_cat || want_ing || want_cook)
+        pos += snprintf(buf + pos, sizeof buf - pos,
+                        "(선택한 조건: 분류 %s, 주재료 %s, 조리법 %s)\r\n",
+                        want_cat ? want_cat : "전체",
+                        want_ing ? want_ing : "전체",
+                        want_cook ? want_cook : "전체");
     if (excluded > 0)
         pos += snprintf(buf + pos, sizeof buf - pos,
                         "(기피 설정으로 음식 %d개 제외)\r\n", excluded);
@@ -621,6 +692,12 @@ static HWND make_button(HWND p, const wchar_t *text, int id,
                         int x, int y, int w, int h) {
     return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                            x, y, w, h, p, (HMENU)(INT_PTR)id, NULL, NULL);
+}
+
+static HWND make_combo(HWND p, int id, int x, int y, int w) {
+    return CreateWindowExW(0, L"COMBOBOX", NULL,
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
+        x, y, w, 200, p, (HMENU)(INT_PTR)id, NULL, NULL);
 }
 
 static HWND make_table(HWND p, int id, int x, int y, int w, int h, DWORD visible) {
@@ -663,31 +740,35 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         /* meal controls */
         make_label(hwnd, L"별점", 480, 8, 100);
-        hRating = CreateWindowExW(0, L"COMBOBOX", NULL,
-            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
-            480, 30, 150, 200, hwnd, (HMENU)(INT_PTR)ID_RATING, NULL, NULL);
+        hRating = make_combo(hwnd, ID_RATING, 480, 30, 150);
         make_label(hwnd, L"날짜", 650, 8, 100);
-        hDate = CreateWindowExW(0, L"COMBOBOX", NULL,
-            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
-            650, 30, 150, 200, hwnd, (HMENU)(INT_PTR)ID_DATE, NULL, NULL);
+        hDate = make_combo(hwnd, ID_DATE, 650, 30, 150);
 
         make_button(hwnd, L"식사 기록 추가", ID_ADD, 480, 75, 120, 34);
         make_button(hwnd, L"오늘의 추천 보기", ID_REC, 610, 75, 130, 34);
         make_button(hwnd, L"기록 보기", ID_HIST, 750, 75, 110, 34);
 
+        /* what to recommend: category, main ingredient, cooking method */
+        make_label(hwnd, L"분류", 480, 123, 34);
+        hCatSel = make_combo(hwnd, ID_CATSEL, 516, 119, 72);
+        make_label(hwnd, L"주재료", 596, 123, 50);
+        hIngSel = make_combo(hwnd, ID_INGSEL, 648, 119, 90);
+        make_label(hwnd, L"조리법", 746, 123, 50);
+        hCookSel = make_combo(hwnd, ID_COOKSEL, 798, 119, 62);
+
         /* result box, history table and exclusion table share one area */
-        hResLabel = make_label(hwnd, L"결과", 480, 125, 390);
+        hResLabel = make_label(hwnd, L"결과", 480, 150, 390);
         hOut = CreateWindowExW(0, L"EDIT", NULL,
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL |
             ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-            480, 147, 380, 263, hwnd, NULL, NULL, NULL);
+            480, 172, 380, 238, hwnd, NULL, NULL, NULL);
 
-        hHist = make_table(hwnd, ID_HLIST, 480, 147, 380, 263, 0);
+        hHist = make_table(hwnd, ID_HLIST, 480, 172, 380, 238, 0);
         static const wchar_t *hcols[] = { L"날짜", L"음식", L"별점" };
         static const int hwidths[] = { 100, 180, 70 };
         add_columns(hHist, hcols, hwidths, 3);
 
-        hExcl = make_table(hwnd, ID_EXLIST, 480, 147, 380, 263, 0);
+        hExcl = make_table(hwnd, ID_EXLIST, 480, 172, 380, 238, 0);
         SendMessageW(hExcl, LVM_SETEXTENDEDLISTVIEWSTYLE,
                      LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
         static const wchar_t *xcols[] = { L"구분", L"이름", L"음식 수" };
@@ -717,9 +798,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         make_label(hwnd, L"날짜", 580, 445, 100);
         hHDate = make_edit(hwnd, ID_H_DATE, 580, 465, 110, 0);
         make_label(hwnd, L"별점", 710, 445, 60);
-        hHRating = CreateWindowExW(0, L"COMBOBOX", NULL,
-            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
-            710, 465, 80, 200, hwnd, (HMENU)(INT_PTR)ID_H_RATING, NULL, NULL);
+        hHRating = make_combo(hwnd, ID_H_RATING, 710, 465, 80);
         make_button(hwnd, L"기록 수정", ID_HEDIT, 580, 505, 100, 34);
         make_button(hwnd, L"기록 삭제", ID_HDEL, 690, 505, 100, 34);
 
@@ -740,6 +819,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(hDate, CB_SETCURSEL, 0, 0);
 
         refresh_list(-1);
+        refresh_filters();
         reload_history();
         g_nex = load_exclusions(EXCLUDE_PATH, &g_ex);
         if (g_nex < 0) g_nex = 0;

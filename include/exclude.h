@@ -15,6 +15,9 @@ typedef struct {
 /* The attribute of a food that belongs to the given kind. */
 const char *food_attr(const Food *f, int kind);
 
+/* Collects the distinct, sorted values of one attribute kind. Returns the count (at most max). */
+int distinct_values(const Food *foods, int nf, int kind, char (*out)[MAX_ATTR], int max);
+
 /* Loads exclusions into a malloc'd array. Returns count (0 if no file), -1 on error. */
 int load_exclusions(const char *path, Exclusion **out);
 
@@ -30,8 +33,17 @@ int set_exclusion(Exclusion **ex, int *n, int kind, const char *value, int on);
 /* 1 if any attribute of the food is excluded. */
 int is_excluded(const Food *f, const Exclusion *ex, int n);
 
-/* Like recommend(), but skips excluded foods. Returns the count, -1 on error. */
+/* 1 if the food matches the wanted category, main ingredient and cooking method
+   (NULL = any). */
+int is_wanted(const Food *f, const char *want_category,
+              const char *want_ingredient, const char *want_cooking);
+
+/* Like recommend(), but skips excluded foods and keeps only foods that match
+   the wanted category, main ingredient and cooking method (NULL = any).
+   Returns the count, -1 on error. */
 int recommend_filtered(const Food *foods, int nf, const Meal *meals, int nm,
-                       const Exclusion *ex, int nex, Score *out_top, int top_k);
+                       const Exclusion *ex, int nex,
+                       const char *want_category, const char *want_ingredient,
+                       const char *want_cooking, Score *out_top, int top_k);
 
 #endif

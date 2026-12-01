@@ -1,6 +1,6 @@
 # Food Recommender
 
-A program written in C that recommends what to eat today, based on what you ate yesterday, your recent meal history, your own star ratings, and the ingredients you want to avoid. It comes with two front ends that share the same core code: a console version and a clickable Win32 GUI version.
+A program written in C that recommends what to eat today, based on what you ate yesterday, your recent meal history, your own star ratings, and the ingredients you want to avoid. You can also say what you feel like eating today by choosing a category, a main ingredient, and a cooking method. It comes with two front ends that share the same core code: a console version and a clickable Win32 GUI version.
 
 ## Download
 A ready-to-run Windows build is available on the [Releases](https://github.com/minsung3128/food-recommender/releases) page. Extract the zip, keep `foodrec_gui.exe` next to the `data` folder, and double-click the exe.
@@ -13,6 +13,7 @@ Windows may block or warn about the program because it is not code-signed (Smart
 - Recommends the top 3 foods with a score breakdown
 - Learns taste from ratings: a rating affects not only the rated food but also foods that share its category, main ingredient, or cooking method
 - Avoids repetition: penalizes foods similar to yesterday's meal and foods eaten in the last few days
+- Choose what to eat today: pick a category, a main ingredient, and a cooking method before asking for a recommendation (each defaults to "all")
 - Excluded attributes: check categories, ingredients, or cooking methods you want to avoid, and matching foods are removed from the recommendations (saved to `data/exclude.txt`)
 - Sortable food table in the GUI: click a column title to sort (click again to reverse)
 - Add, edit, and delete foods from the GUI; changes are saved to `data/foods.txt`
@@ -21,10 +22,19 @@ Windows may block or warn about the program because it is not code-signed (Smart
 - The GUI starts from the exe's own folder, so a double click or a shortcut works
 
 ## 1. Motivation
-TBD
+Deciding what to eat every day is tedious, and I tend to repeat the same meals.
+I wanted a program that picks for me: it avoids what I ate yesterday, learns
+from my own star ratings, and leaves out the foods I do not want to eat.
 
 ## 2. Related Work
-TBD
+This project was not built on a specific existing system or paper, and no
+related system was studied in depth. For context, recommender systems are
+commonly divided into collaborative filtering, which uses the behavior of many
+users, and content-based filtering, which uses the attributes of items and the
+feedback of one user. This program is closest to the content-based type: each
+food has three attributes (category, main ingredient, cooking method), and star
+ratings change how much those attributes are liked. It does not use data from
+other users.
 
 ## 3. Design
 
@@ -73,8 +83,10 @@ For every food, the program computes the score below and recommends the highest 
 
 A rating of 5 raises the weight of a food's attributes, a rating of 1 lowers it, and 3 is neutral. All constants are defined with `#define` at the top of `src/recommend.c`, so they can be tuned for experiments.
 
-### 3.3 Exclusions
-Excluded attributes are applied after scoring. `recommend_filtered()` asks the scorer for all foods in score order and keeps the first three that have none of the excluded categories, ingredients, or cooking methods. The scoring code itself is unchanged, and both front ends use the same function.
+When two foods have the same score (for example, every food scores 0.5 when the history is empty), they are ordered by name, so the result does not depend on the order of the food list.
+
+### 3.3 Filters and Exclusions
+Filters are applied after scoring. `recommend_filtered()` asks the scorer for all foods in score order and keeps the first three that match the category, main ingredient, and cooking method chosen for today (if any) and have none of the excluded categories, ingredients, or cooking methods. The scoring code itself is unchanged, and both front ends use the same function. Ranking is done inside the chosen group, so a food is judged against the other foods that fit today's wish.
 
 ## 4. Implementation
 
@@ -88,14 +100,14 @@ food-recommender/
 │  ├─ food.h          Food struct, load_foods(), save_foods()
 │  ├─ meal.h          Meal struct, load_meals(), append_meal(), save_meals()
 │  ├─ recommend.h     Score struct, recommend()
-│  └─ exclude.h       Exclusion struct, recommend_filtered()
+│  └─ exclude.h       Exclusion struct, distinct_values(), recommend_filtered()
 ├─ src/
 │  ├─ food.c          reads and writes foods.txt (dynamic array)
 │  ├─ meal.c          reads, appends, and rewrites history.txt
 │  ├─ recommend.c     scoring and sorting (qsort)
 │  ├─ exclude.c       exclusion list, file I/O, filtered recommendation
 │  ├─ main.c          console front end
-│  └─ gui.c           Win32 GUI front end (list views, check boxes)
+│  └─ gui.c           Win32 GUI front end (list views, check boxes, drop-down boxes)
 └─ README.md
 ```
 
@@ -109,18 +121,30 @@ TBD
 
 ### Known Limitations
 - Attributes are compared as exact strings, so "돼지고기" and "돼지" count as different ingredients.
+- With few or no rated meals, the recommendations mostly reflect the yesterday and recent penalties and the exploration bonus (the cold-start problem), so they are not yet personal.
 - The console version can show the excluded attributes but can only change them in the GUI (or by editing `data/exclude.txt`).
+- The program uses the Win32 API and runs on Windows 10 or later only.
 - The executable is not code-signed, so Windows may warn about it or block it.
 
 ### Planned Work
 - Manual test scenarios with screenshots for the Results section
-- Remaining report sections
 
 ## 7. References
-TBD
+No academic papers or external code were used.
+
+Tools and documentation:
+- GCC and MSYS2 (compiler and build environment)
+- Git and GitHub (version control and hosting)
+- Microsoft Win32 API documentation, as the reference for the window and list-view controls used in `src/gui.c`
 
 ## Acknowledgements and AI Assistance
-TBD (state clearly which parts were written with AI assistance, which parts were modified or written by the author, and any external code or sources used)
+This project was developed with an AI assistant (Claude, by Anthropic) in a chat conversation.
+
+The assistant wrote the first versions of the C source code, the data format suggestions, and the text of this README.
+
+The author chose the topic, decided which features to build (taste learning from star ratings, a clickable Win32 GUI, food management, editing and deleting meal records with a confirmation question, excluded attributes, choosing a category, a main ingredient, and a cooking method for the day's recommendation), decided to skip a simulation mode, built and ran the program, tested it, fixed environment and build problems, expanded the food database, and managed the Git repository, issues, and releases.
+
+No code from other people or websites was copied.
 
 ## Development Environment
 - Windows, VS Code
@@ -149,3 +173,4 @@ gcc -Iinclude src/main.c src/food.c src/meal.c src/recommend.c src/exclude.c -o 
 5. Click "기록 보기" to see all saved meals, newest first. To fix one, click a record, change the date or rating under "기록 관리", and click "기록 수정". To remove it, click "기록 삭제" and confirm.
 6. To manage foods, click a food, edit the boxes under "음식 관리", and click "선택 수정"; or fill the boxes and click "음식 추가"; or click "선택 삭제" and confirm.
 7. Click "기피 설정" and click the check box of each category, ingredient, or cooking method you want to avoid. Foods that have any checked attribute are left out of the recommendations.
+8. Before clicking "오늘의 추천 보기", you can choose a category, a main ingredient, and a cooking method from the three drop-down boxes under the buttons. Leave them on "전체" to see recommendations from all foods.

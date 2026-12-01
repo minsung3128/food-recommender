@@ -13,6 +13,23 @@ const char *food_attr(const Food *f, int kind) {
     }
 }
 
+static int cmp_value(const void *a, const void *b) {
+    return strcmp((const char *)a, (const char *)b);
+}
+
+int distinct_values(const Food *foods, int nf, int kind, char (*out)[MAX_ATTR], int max) {
+    int n = 0;
+    for (int i = 0; i < nf && n < max; i++) {
+        const char *v = food_attr(&foods[i], kind);
+        int found = 0;
+        for (int j = 0; j < n; j++)
+            if (strcmp(out[j], v) == 0) { found = 1; break; }
+        if (!found) snprintf(out[n++], MAX_ATTR, "%s", v);
+    }
+    qsort(out, n, MAX_ATTR, cmp_value);
+    return n;
+}
+
 int find_exclusion(const Exclusion *ex, int n, int kind, const char *value) {
     for (int i = 0; i < n; i++)
         if (ex[i].kind == kind && strcmp(ex[i].value, value) == 0) return i;
@@ -88,21 +105,34 @@ int is_excluded(const Food *f, const Exclusion *ex, int n) {
     return 0;
 }
 
+int is_wanted(const Food *f, const char *want_category,
+              const char *want_ingredient, const char *want_cooking) {
+    if (want_category && strcmp(f->category, want_category) != 0) return 0;
+    if (want_ingredient && strcmp(f->ingredient, want_ingredient) != 0) return 0;
+    if (want_cooking && strcmp(f->cooking, want_cooking) != 0) return 0;
+    return 1;
+}
+
 int recommend_filtered(const Food *foods, int nf, const Meal *meals, int nm,
-                       const Exclusion *ex, int nex, Score *out_top, int top_k) {
+                       const Exclusion *ex, int nex,
+                       const char *want_category, const char *want_ingredient,
+                       const char *want_cooking, Score *out_top, int top_k) {
     if (nf <= 0) return 0;
 
     /* Ask for every food in score order, then keep the first top_k that
-       are not excluded. */
+       match the wanted attributes and are not excluded. */
     Score *all = malloc(nf * sizeof(Score));
     if (!all) return -1;
     int k = recommend(foods, nf, meals, nm, all, nf);
     if (k < 0) { free(all); return -1; }
 
     int n = 0;
-    for (int i = 0; i < k && n < top_k; i++)
-        if (!is_excluded(&foods[all[i].food_index], ex, nex))
-            out_top[n++] = all[i];
+    for (int i = 0; i < k && n < top_k; i++) {
+        const Food *f = &foods[all[i].food_index];
+        if (!is_wanted(f, want_category, want_ingredient, want_cooking)) continue;
+        if (is_excluded(f, ex, nex)) continue;
+        out_top[n++] = all[i];
+    }
 
     free(all);
     return n;
