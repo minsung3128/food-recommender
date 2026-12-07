@@ -83,7 +83,7 @@ For every food, the program computes the score below and recommends the highest 
 
 A rating of 5 raises the weight of a food's attributes, a rating of 1 lowers it, and 3 is neutral. All constants are defined with `#define` at the top of `src/recommend.c`, so they can be tuned for experiments.
 
-When two foods have the same score (for example, every food scores 0.5 when the history is empty), they are ordered by name, so the result does not depend on the order of the food list.
+When two foods have the same score (for example, every food scores 0.5 when the history is empty), their order is decided by the sort routine of the C library and is not specified.
 
 ### 3.3 Filters and Exclusions
 Filters are applied after scoring. `recommend_filtered()` asks the scorer for all foods in score order and keeps the first three that match the category, main ingredient, and cooking method chosen for today (if any) and have none of the excluded categories, ingredients, or cooking methods. The scoring code itself is unchanged, and both front ends use the same function. Ranking is done inside the chosen group, so a food is judged against the other foods that fit today's wish.
