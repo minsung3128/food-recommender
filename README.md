@@ -173,4 +173,4 @@ gcc -Iinclude src/main.c src/food.c src/meal.c src/recommend.c src/exclude.c -o 
 5. Click "기록 보기" to see all saved meals, newest first. To fix one, click a record, change the date or rating under "기록 관리", and click "기록 수정". To remove it, click "기록 삭제" and confirm.
 6. To manage foods, click a food, edit the boxes under "음식 관리", and click "선택 수정"; or fill the boxes and click "음식 추가"; or click "선택 삭제" and confirm.
 7. Click "기피 설정" and click the check box of each category, ingredient, or cooking method you want to avoid. Foods that have any checked attribute are left out of the recommendations.
-8. Before clicking "오늘의 추천 보기", you can choose a category, a main ingredient, and a cooking method from the three drop-down boxes under the buttons. Leave them on "전체" to see recommendations from all foods.
+8. Before clicking "오늘의 추천 보기", you can choose a category, a main ingredient, and a cooking method from the three drop-down boxes under the buttons. Leave them on "전체" to see recommendations from all foods. 
